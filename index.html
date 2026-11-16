@@ -1045,10 +1045,18 @@
             const index = selectedLocations.findIndex(s => s.id === id);
             if (index > -1) {
                 selectedLocations.splice(index, 1);
+                updateSelectedCount();
             } else {
                 selectedLocations.push({ id, code, name, lat, lng });
+                // Ticking a location clears the search box and puts the cursor back in it, ready for the next search
+                const searchEl = document.getElementById('searchInput');
+                if (searchEl) {
+                    searchEl.value = '';
+                    renderLocations();
+                    searchEl.focus();
+                }
+                updateSelectedCount();
             }
-            updateSelectedCount();
         }
 
         function updateSelectedCount() {
