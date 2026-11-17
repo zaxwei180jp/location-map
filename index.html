@@ -845,7 +845,6 @@
                     <button class="small-btn" style="flex: 1; padding: 10px;" onclick="addSelectedToTasks()">＋ 加入已勾選點位</button>
                     <button class="small-btn" style="flex: 1; padding: 10px;" onclick="clearDoneTasks()">清除已完成</button>
                 </div>
-                <button class="small-btn" style="width: 100%; padding: 10px; margin-bottom: 8px;" onclick="openRoutePlan()">🧭 排序建議（時限＋距離）</button>
                 <button class="small-btn" style="width: 100%; padding: 10px; margin-bottom: 8px;" onclick="openRecordsModal()">🔎 查詢每日收貨紀錄</button>
                 <button class="small-btn" style="width: 100%; padding: 10px; margin-bottom: 8px;" onclick="uploadTodayPickups()">⬆️ 上傳今日收件紀錄</button>
                 <div id="locStatus" class="task-addr" style="margin-bottom: 8px;"></div>
@@ -886,24 +885,6 @@
                 </div>
                 <button class="import-button" style="width: 100%; margin-top: 12px;" onclick="exportRecordsImage()">📷 匯出圖片</button>
                 <div id="recordsBody" style="margin-top: 12px;"></div>
-            </div>
-        </div>
-    </div>
-
-    <!-- Route suggestion popup -->
-    <div class="modal" id="routeModal">
-        <div class="modal-content">
-            <div class="modal-header">
-                <h2>🧭 排序建議</h2>
-                <button class="close-btn" onclick="closeRoutePlan()">×</button>
-            </div>
-            <div class="modal-body">
-                <div id="routeBody"></div>
-                <div style="display: flex; gap: 8px; margin-top: 12px;">
-                    <button class="import-button" style="flex: 1;" onclick="applyRoutePlan()">套用此順序</button>
-                    <a id="routeMapLink" class="small-btn" style="flex: 1; text-align: center; text-decoration: none; padding: 12px;" target="_blank" rel="noopener">用 Google Map 檢查</a>
-                </div>
-                <p class="task-addr" style="margin-top: 10px;">時間為估算：直線距離 × 1.3、平均時速 25 km、每站停 5 分鐘，未計入即時車流。Google Map 要避開收費道路，需在地圖的路線選項中開啟。</p>
             </div>
         </div>
     </div>
@@ -2119,122 +2100,6 @@
             document.getElementById('detailModal').classList.remove('show');
         }
 
-        // ===== Route suggestion for today's unfinished tasks =====
-        // Estimate only: straight-line distance × detour factor at an average city speed.
-        // Toll roads and live traffic are not modelled; check the final order in Google Maps.
-        const ROUTE = { speedKmh: 25, detour: 1.3, stopMin: 5 };
-        let routePlan = null;
-
-        function hmToMin(hm) {
-            const [h, m] = hm.split(':').map(Number);
-            return h * 60 + m;
-        }
-
-        function minToHM(min) {
-            const m = Math.round(min) % 1440;
-            return String(Math.floor(m / 60)).padStart(2, '0') + ':' + String(m % 60).padStart(2, '0');
-        }
-
-        // Drive through seq from start; a stop is late when arrival is after its time limit
-        function simulateRoute(seq, start, startMin) {
-            let cur = start, t = startMin, late = 0, km = 0;
-            const stops = seq.map(task => {
-                const legKm = cur ? distanceKm(cur.lat, cur.lng, task.lat, task.lng) * ROUTE.detour : 0;
-                const legMin = legKm / ROUTE.speedKmh * 60;
-                t += legMin;
-                km += legKm;
-                const arrive = t;
-                const isLate = !!task.time && arrive > hmToMin(task.time);
-                if (isLate) late++;
-                t += ROUTE.stopMin;
-                cur = task;
-                return { task, arrive, isLate, legKm, legMin };
-            });
-            return { stops, late, km, endMin: t };
-        }
-
-        function planRoute(tasks, start, startMin) {
-            const hasPos = t => t.lat && t.lng;
-            const noCoords = tasks.filter(t => !hasPos(t));
-            // Time-limited stops first, earliest limit first
-            let seq = tasks.filter(t => hasPos(t) && t.time).sort((a, b) => a.time.localeCompare(b.time));
-            // Untimed stops: insert where the route stays shortest without making any timed stop late
-            tasks.filter(t => hasPos(t) && !t.time).forEach(f => {
-                const baseLate = simulateRoute(seq, start, startMin).late;
-                let best = null;
-                for (let pos = 0; pos <= seq.length; pos++) {
-                    const cand = [...seq.slice(0, pos), f, ...seq.slice(pos)];
-                    const sim = simulateRoute(cand, start, startMin);
-                    if (sim.late > baseLate) continue;
-                    if (!best || sim.km < best.km) best = { cand, km: sim.km };
-                }
-                seq = best ? best.cand : [...seq, f];
-            });
-            return { noCoords, ...simulateRoute(seq, start, startMin) };
-        }
-
-        function openRoutePlan() {
-            const pending = dailyTasks.filter(t => !t.done);
-            if (pending.length === 0) {
-                alert('沒有未完成的點位');
-                return;
-            }
-            const now = new Date();
-            const startMin = now.getHours() * 60 + now.getMinutes();
-            routePlan = planRoute(pending, userPos, startMin);
-            renderRoutePlan();
-            document.getElementById('routeModal').classList.add('show');
-        }
-
-        function renderRoutePlan() {
-            const p = routePlan;
-            const body = document.getElementById('routeBody');
-            const link = document.getElementById('routeMapLink');
-            if (!p || p.stops.length === 0) {
-                body.innerHTML = '<div class="empty-state">沒有可排序的點位（需有座標）</div>';
-                link.removeAttribute('href');
-                return;
-            }
-            const stopsHtml = p.stops.map((s, i) => `
-                <div class="route-stop ${s.isLate ? 'late' : ''}">
-                    <div class="route-no">${i + 1}</div>
-                    <div class="route-main">
-                        <div class="route-name">${escAttr(s.task.name)}${s.task.time ? `<span class="route-limit">⏰ ${s.task.time} 前</span>` : ''}</div>
-                        <div class="route-meta">${(i === 0 && !userPos) ? '起點未定位' : `${s.legKm.toFixed(1)} km・約 ${Math.round(s.legMin)} 分`}　→ 預計 ${minToHM(s.arrive)} 到</div>
-                        ${s.isLate ? '<div class="route-warn">⚠ 預計會超過時限</div>' : ''}
-                    </div>
-                </div>`).join('');
-            const skipped = p.noCoords.length ? `<div class="task-addr" style="margin-top: 8px;">沒有座標、未排入：${p.noCoords.map(t => escAttr(t.name)).join('、')}</div>` : '';
-            body.innerHTML = `
-                <div class="route-summary">共 ${p.stops.length} 站｜總距離約 ${p.km.toFixed(1)} km｜預計 ${minToHM(p.endMin)} 完成${p.late ? `｜⚠ ${p.late} 站可能超時` : '｜全部可在時限內'}</div>
-                ${stopsHtml}
-                ${skipped}`;
-
-            // Google Map directions: origin = current position (or first stop), last stop = destination
-            const pts = p.stops.map(s => `${s.task.lat},${s.task.lng}`);
-            const origin = userPos ? `${userPos.lat},${userPos.lng}` : pts.shift();
-            const dest = pts.length ? pts.pop() : origin;
-            const params = [`api=1`, `origin=${origin}`, `destination=${dest}`, `travelmode=driving`];
-            if (pts.length) params.push(`waypoints=${encodeURIComponent(pts.join('|'))}`);
-            link.href = `https://www.google.com/maps/dir/?${params.join('&')}`;
-        }
-
-        function applyRoutePlan() {
-            if (!routePlan) return;
-            const pendingById = new Map(dailyTasks.filter(t => !t.done).map(t => [t.id, t]));
-            const orderedIds = [...routePlan.stops.map(s => s.task.id), ...routePlan.noCoords.map(t => t.id)];
-            const newPending = orderedIds.map(id => pendingById.get(id)).filter(Boolean);
-            const done = dailyTasks.filter(t => t.done);
-            dailyTasks = [...newPending, ...done];
-            saveDailyTasks();
-            renderDailyTasks();
-            closeRoutePlan();
-        }
-
-        function closeRoutePlan() {
-            document.getElementById('routeModal').classList.remove('show');
-        }
-
         // ===== Export daily records as a PNG table =====
         let exportUrl = null;
 
@@ -2522,15 +2387,6 @@
         .location-item { padding: 8px 0; border-bottom: 1px solid #f0f0f0; font-size: 13px; }
         .location-item:last-child { border-bottom: none; }
         .location-name { font-weight: 600; color: #333; }
-        .route-stop { display: flex; gap: 10px; padding: 10px 0; border-bottom: 1px solid var(--line); }
-        .route-no { flex: 0 0 28px; height: 28px; border-radius: 8px; background: var(--sage-soft); color: var(--sage-dark); display: flex; align-items: center; justify-content: center; font-weight: 700; }
-        .route-main { flex: 1; min-width: 0; }
-        .route-name { font-weight: 700; color: var(--ink); }
-        .route-limit { font-size: 12px; color: var(--sub); margin-left: 6px; font-weight: 500; }
-        .route-meta { font-size: 13px; color: var(--sub); margin-top: 2px; }
-        .route-stop.late .route-no { background: var(--rose-soft); color: #9a5c5f; }
-        .route-warn { font-size: 12px; color: #9a5c5f; margin-top: 2px; font-weight: 600; }
-        .route-summary { font-size: 14px; color: var(--ink); margin-bottom: 8px; line-height: 1.6; }
     </style>
 </head>
 <body>
