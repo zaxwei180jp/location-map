@@ -892,7 +892,10 @@
 
     <!-- Photo lightbox: tap a thumbnail -->
     <div id="photoLightbox" onclick="closePhotoLightbox()" style="display:none; position:fixed; inset:0; background:rgba(0,0,0,0.85); z-index:2000; align-items:center; justify-content:center; padding:16px;">
-        <img id="photoLightboxImg" alt="" style="max-width:92vw; max-height:70vh; object-fit:contain; border-radius:12px; background:#fff;">
+        <div onclick="event.stopPropagation()" style="display:flex; flex-direction:column; align-items:center; gap:14px; width:min(92vw, 420px);">
+            <img id="photoLightboxImg" alt="" style="max-width:92vw; max-height:70vh; object-fit:contain; border-radius:12px; background:#fff;">
+            <div id="photoLbActions" style="width:100%;"></div>
+        </div>
     </div>
 
     <!-- Customer photos popup -->
@@ -1478,8 +1481,6 @@
                                 <label><input type="checkbox" class="task-cart" data-id="${t.id}" ${t.needsCart ? 'checked' : ''}> 推車</label>
                                 <label><input type="checkbox" class="task-box" data-id="${t.id}" ${t.needsBox ? 'checked' : ''}> 紙箱</label>
                             </div>
-                            <button class="chip-btn task-photo-btn" data-id="${t.id}">📷 客人圖片</button>
-                            <div class="task-photos" data-id="${t.id}"></div>
                         </div>
                         <div class="task-side">
                             <input type="time" class="task-time ${overdue ? 'overdue' : ''}" data-id="${t.id}" value="${t.time}" title="時間限制（可留空）">
@@ -1492,6 +1493,10 @@
                             ${noteHtml}
                         </div>
                         ${boxHtml}
+                        <div class="task-photo-area" style="flex: 0 0 100%; width: 100%; box-sizing: border-box; padding: 0 0 4px 44px;">
+                            <button class="chip-btn task-photo-btn" data-id="${t.id}">📷 客人圖片</button>
+                            <div class="task-photos" data-id="${t.id}" style="display: flex; flex-direction: row; flex-wrap: wrap; gap: 8px; margin-top: 4px;"></div>
+                        </div>
                     </div>
                 `;
             }).join('');
@@ -1591,6 +1596,8 @@
             });
         }
 
+        let lbPhotoId = null;
+
         async function openPhotoLightbox(id) {
             try {
                 const rec = await photoTx('readonly', s => s.get(id));
@@ -1599,6 +1606,8 @@
                 if (img.dataset.url) URL.revokeObjectURL(img.dataset.url);
                 img.dataset.url = URL.createObjectURL(rec.blob);
                 img.src = img.dataset.url;
+                lbPhotoId = id;
+                renderLbActions(false);
                 document.getElementById('photoLightbox').style.display = 'flex';
             } catch (e) {
                 console.error('Open photo failed:', e);
@@ -1607,6 +1616,29 @@
 
         function closePhotoLightbox() {
             document.getElementById('photoLightbox').style.display = 'none';
+            lbPhotoId = null;
+        }
+
+        // Delete is two steps: 刪除 → 確定刪除 / 取消, so a wrong tap does not remove the photo
+        function renderLbActions(confirming) {
+            const el = document.getElementById('photoLbActions');
+            el.innerHTML = confirming
+                ? `<div style="background:#fbf9f6; border-radius:14px; padding:14px; text-align:center;">
+                       <div style="font-size:16px; font-weight:700; color:#4a4540; margin-bottom:12px;">確定刪除這張圖片？</div>
+                       <div style="display:flex; gap:8px;">
+                           <button class="action-btn" style="margin:0;" onclick="renderLbActions(false)">取消</button>
+                           <button class="action-btn danger" style="margin:0;" onclick="confirmDeleteLbPhoto()">確定刪除</button>
+                       </div>
+                   </div>`
+                : `<button class="action-btn danger" style="margin:0;" onclick="renderLbActions(true)">🗑️ 刪除這張圖片</button>`;
+        }
+
+        async function confirmDeleteLbPhoto() {
+            if (!lbPhotoId) return;
+            await photoTx('readwrite', s => s.delete(lbPhotoId));
+            closePhotoLightbox();
+            await refreshTaskPhotos();
+            if (photoTaskId) await renderPhotoModal();
         }
 
         function openPhotoModal(taskId) {
@@ -1637,7 +1669,7 @@
                 ${items.length ? `<div class="photo-grid">${items.map(i => `
                     <div class="photo-cell">
                         <img src="${i.url}" onclick="showPhotoFull('${i.id}')" style="width:100%;height:auto;aspect-ratio:1;object-fit:cover;border-radius:10px;display:block;">
-                        <button class="photo-del" onclick="removePhoto('${i.id}')">×</button>
+                        <button class="photo-del" onclick="openPhotoLightbox('${i.id}')">×</button>
                     </div>`).join('')}</div>` : '<div class="empty-state">這個客人還沒有圖片</div>'}
                 <div id="photoFull"></div>
                 <button class="action-btn danger" style="margin-top: 12px;" onclick="clearTodayPhotos()">清除今天全部圖片</button>`;
@@ -1648,13 +1680,6 @@
             if (!item) return;
             document.getElementById('photoFull').innerHTML = `
                 <img src="${item.src}" style="width: 100%; max-height: 60vh; object-fit: contain; border-radius: 12px; margin-top: 12px; display: block;">`;
-        }
-
-        async function removePhoto(id) {
-            if (!confirm('刪除這張圖片？')) return;
-            await photoTx('readwrite', s => s.delete(id));
-            await renderPhotoModal();
-            await refreshTaskPhotos();
         }
 
         function pickPhotos() {
@@ -2594,13 +2619,13 @@
         .location-item { padding: 8px 0; border-bottom: 1px solid #f0f0f0; font-size: 13px; }
         .location-item:last-child { border-bottom: none; }
         .location-name { font-weight: 600; color: #333; }
-        .chip-btn { display: inline-flex; align-items: center; gap: 4px; min-height: 36px; padding: 6px 14px; margin-top: 8px; border: none; border-radius: 10px; background: var(--sage-soft); color: var(--sage-dark); font-size: 14px; font-weight: 600; cursor: pointer; }
+        .chip-btn { display: inline-flex; align-items: center; gap: 4px; min-height: 42px; padding: 8px 18px; margin: 12px 0 6px; border: none; border-radius: 10px; background: var(--sage-soft); color: var(--sage-dark); font-size: 14px; font-weight: 600; cursor: pointer; }
         .chip-btn:active { transform: scale(0.97); background: #d6dfd0; }
         .action-btn { display: block; width: 100%; min-height: 46px; padding: 12px; margin-bottom: 8px; border: none; border-radius: 12px; background: var(--sand); color: var(--ink); font-size: 15px; font-weight: 600; cursor: pointer; }
         .action-btn.primary { background: var(--sage); color: #fff; }
         .action-btn.danger { background: var(--rose-soft); color: #9a5c5f; }
         .action-btn:active { transform: scale(0.98); }
-        .task-photos { display: flex; gap: 6px; margin-top: 8px; flex-wrap: wrap; align-items: center; cursor: pointer; }
+        .task-photos { display: flex; flex-direction: row; flex-wrap: wrap; gap: 8px; margin-top: 4px; align-items: center; cursor: pointer; }
         .task-photo-thumb { width: 56px; height: 56px; object-fit: cover; border-radius: 8px; border: 1px solid var(--line); }
         .task-photo-more { font-size: 12px; color: var(--sub); }
         .photo-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; }
