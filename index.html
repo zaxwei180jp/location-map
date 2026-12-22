@@ -822,6 +822,13 @@
         .fold-toggle { display: flex; justify-content: space-between; align-items: center; width: 100%; min-height: 40px; padding: 8px 20px; border: none; border-bottom: 1px solid var(--line); background: var(--sand); color: var(--ink); font-size: 14px; font-weight: 600; cursor: pointer; }
         .fold.collapsed .task-toolbar { display: none; }
         .fold.collapsed .fold-toggle { border-bottom: none; }
+        .task-summary { flex: none; padding: 10px 20px; background: var(--card); border-bottom: 1px solid var(--line); font-size: 14px; color: var(--ink); }
+        .sum-boxes { display: flex; flex-wrap: wrap; gap: 6px 16px; font-weight: 600; }
+        .sum-boxes b { color: var(--sage-dark); font-size: 16px; margin: 0 2px; }
+        .sum-cart { margin-top: 4px; color: var(--sub); }
+        .fmt-group { display: flex; gap: 4px; flex-shrink: 0; }
+        .fmt-btn { min-width: 46px; min-height: 36px; padding: 6px 8px; border: 1px solid #cfc6ba; border-radius: 8px; background: #fff; color: var(--ink); font-size: 14px; font-weight: 600; cursor: pointer; }
+        .fmt-btn.on { background: var(--sage); border-color: var(--sage); color: #fff; }
     </style>
 </head>
 <body>
@@ -860,6 +867,7 @@
                 <h2>📋 今日任務</h2>
                 <button class="close-btn" onclick="closeTaskModal()">×</button>
             </div>
+            <div id="taskSummary" class="task-summary"></div>
             <div class="fold" id="taskFold">
             <button class="fold-toggle" onclick="toggleFold('taskFold')">功能選單 <span class="fold-arrow">▴</span></button>
             <div class="task-toolbar">
@@ -1529,6 +1537,7 @@
                 `;
             }).join('');
             refreshTaskPhotos();
+            renderTaskSummary();
         }
 
         // Collapsible 功能選單 bars; the choice is remembered on this device
@@ -1797,7 +1806,27 @@
             );
         }
 
-        // Box rows: fixed format "[格式]紙箱 [數量]個", digits only.
+        // Fixed carton formats (only these three)
+        const BOX_FORMATS = ['700', '小4', '中4'];
+
+        // Summary bar at the top of the task board: carton totals and cart need (unfinished tasks only)
+        function renderTaskSummary() {
+            const el = document.getElementById('taskSummary');
+            if (!el) return;
+            const open = dailyTasks.filter(t => !t.done);
+            const cnt = {};
+            BOX_FORMATS.forEach(f => cnt[f] = 0);
+            open.forEach(t => {
+                if (!t.needsBox) return;
+                (t.boxes || []).forEach(b => { if (cnt[b.fmt] !== undefined) cnt[b.fmt] += Number(b.qty) || 0; });
+            });
+            const cartN = open.filter(t => t.needsCart).length;
+            el.innerHTML = `
+                <div class="sum-boxes">${BOX_FORMATS.map(f => `<span>${f}紙箱 <b>${cnt[f]}</b>個</span>`).join('')}</div>
+                <div class="sum-cart">🛒 推車：${cartN ? `需要（${cartN} 個點位）` : '不需要'}</div>`;
+        }
+
+        // Box rows: fixed format buttons + digits-only quantity.
         // Confirmed rows are read-only text until the user presses 編輯.
         function renderBoxRows(t) {
             const boxes = t.boxes || [];
@@ -1815,7 +1844,7 @@
             }
             const rows = boxes.map((b, i) => `
                 <div class="box-row">
-                    <input type="text" inputmode="numeric" class="box-fmt" data-id="${t.id}" data-idx="${i}" value="${escAttr(b.fmt)}" placeholder="格式">
+                    <div class="fmt-group">${BOX_FORMATS.map(f => `<button class="fmt-btn ${b.fmt === f ? 'on' : ''}" data-action="boxfmt" data-id="${t.id}" data-idx="${i}" data-fmt="${f}">${f}</button>`).join('')}</div>
                     <span>紙箱</span>
                     <input type="text" inputmode="numeric" class="box-qty" data-id="${t.id}" data-idx="${i}" value="${escAttr(b.qty)}" placeholder="數量">
                     <span>個</span>
@@ -1873,16 +1902,15 @@
             });
             // Box format/quantity: digits only, save while typing, no re-render (keeps keyboard open)
             list.addEventListener('input', e => {
-                const isFmt = e.target.classList.contains('box-fmt');
-                const isQty = e.target.classList.contains('box-qty');
-                if (!isFmt && !isQty) return;
+                if (!e.target.classList.contains('box-qty')) return;
                 const task = dailyTasks.find(t => t.id === e.target.dataset.id);
                 const row = task && (task.boxes || [])[Number(e.target.dataset.idx)];
                 if (!row) return;
                 const cleaned = e.target.value.replace(/\D/g, '');
                 if (cleaned !== e.target.value) e.target.value = cleaned;
-                if (isFmt) row.fmt = cleaned; else row.qty = cleaned;
+                row.qty = cleaned;
                 saveDailyTasks();
+                renderTaskSummary();
             });
 
             list.addEventListener('click', e => {
@@ -1909,6 +1937,11 @@
                     const ia = dailyTasks.indexOf(group[gi]);
                     const ib = dailyTasks.indexOf(group[gj]);
                     [dailyTasks[ia], dailyTasks[ib]] = [dailyTasks[ib], dailyTasks[ia]];
+                    saveDailyTasks();
+                    renderDailyTasks();
+                } else if (btn.dataset.action === 'boxfmt') {
+                    const row = (task.boxes || [])[Number(btn.dataset.idx)];
+                    if (row) row.fmt = btn.dataset.fmt;
                     saveDailyTasks();
                     renderDailyTasks();
                 } else if (btn.dataset.action === 'boxconfirm') {
