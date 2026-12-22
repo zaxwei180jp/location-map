@@ -818,6 +818,10 @@
         .task-toolbar { flex: none; display: grid; grid-template-columns: 1fr 1fr; gap: 8px; padding: 12px 20px; border-bottom: 1px solid var(--line); background: var(--card); }
         .task-toolbar .action-btn { margin: 0; min-height: 44px; padding: 10px 8px; font-size: 14px; }
         .task-toolbar .action-btn.wide { grid-column: 1 / -1; }
+        .fold { flex: none; }
+        .fold-toggle { display: flex; justify-content: space-between; align-items: center; width: 100%; min-height: 40px; padding: 8px 20px; border: none; border-bottom: 1px solid var(--line); background: var(--sand); color: var(--ink); font-size: 14px; font-weight: 600; cursor: pointer; }
+        .fold.collapsed .task-toolbar { display: none; }
+        .fold.collapsed .fold-toggle { border-bottom: none; }
     </style>
 </head>
 <body>
@@ -856,6 +860,8 @@
                 <h2>📋 今日任務</h2>
                 <button class="close-btn" onclick="closeTaskModal()">×</button>
             </div>
+            <div class="fold" id="taskFold">
+            <button class="fold-toggle" onclick="toggleFold('taskFold')">功能選單 <span class="fold-arrow">▴</span></button>
             <div class="task-toolbar">
                 <button class="action-btn" onclick="addSelectedToTasks()">＋ 加入已勾選點位</button>
                 <button class="action-btn" onclick="clearDoneTasks()">✔ 清除已完成</button>
@@ -864,6 +870,7 @@
                 <button class="action-btn primary wide" onclick="openMapForPendingTasks()">🗺️ 開啟未完成地圖</button>
                 <button class="action-btn danger" onclick="clearTodayPhotos()">🗑️ 清除客人圖片</button>
                 <button class="action-btn danger" onclick="clearAllTasks()">清空任務</button>
+            </div>
             </div>
             <div class="modal-body">
                 <div id="locStatus" class="task-addr" style="margin-bottom: 8px;"></div>
@@ -919,9 +926,12 @@
                 <h2 id="photoTitle"></h2>
                 <button class="close-btn" onclick="closePhotoModal()">×</button>
             </div>
+            <div class="fold" id="photoFold">
+            <button class="fold-toggle" onclick="toggleFold('photoFold')">功能選單 <span class="fold-arrow">▴</span></button>
             <div class="task-toolbar">
                 <button class="action-btn primary" onclick="pickPhotos()">＋ 新增圖片</button>
                 <button class="action-btn danger" onclick="clearTodayPhotos()">清除今天全部圖片</button>
+            </div>
             </div>
             <div class="modal-body" id="photoBody"></div>
         </div>
@@ -1519,6 +1529,31 @@
                 `;
             }).join('');
             refreshTaskPhotos();
+        }
+
+        // Collapsible 功能選單 bars; the choice is remembered on this device
+        function setFoldArrow(el) {
+            const arrow = el.querySelector('.fold-arrow');
+            if (arrow) arrow.textContent = el.classList.contains('collapsed') ? '▾' : '▴';
+        }
+
+        function toggleFold(id) {
+            const el = document.getElementById(id);
+            if (!el) return;
+            el.classList.toggle('collapsed');
+            setFoldArrow(el);
+            try { localStorage.setItem('fold:' + id, el.classList.contains('collapsed') ? '1' : '0'); } catch (e) {}
+        }
+
+        function restoreFolds() {
+            ['taskFold', 'photoFold'].forEach(id => {
+                const el = document.getElementById(id);
+                if (!el) return;
+                let collapsed = false;
+                try { collapsed = localStorage.getItem('fold:' + id) === '1'; } catch (e) {}
+                el.classList.toggle('collapsed', collapsed);
+                setFoldArrow(el);
+            });
         }
 
         // ===== Customer photos: kept on this device only, per task, cleared at the end of each day =====
@@ -2739,6 +2774,7 @@
             loadDailyTasks();
             setupTaskListeners();
             loadPickupLog();
+            restoreFolds();
             cleanOldPhotos();
             document.getElementById('recordsBody').addEventListener('click', e => {
                 const btn = e.target.closest('[data-group]');
