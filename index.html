@@ -849,6 +849,7 @@
                 <button class="small-btn" style="width: 100%; padding: 10px; margin-bottom: 8px;" onclick="uploadTodayPickups()">⬆️ 上傳今日收件紀錄</button>
                 <div id="locStatus" class="task-addr" style="margin-bottom: 8px;"></div>
                 <div id="taskList"></div>
+                <button class="small-btn delete" style="width: 100%; padding: 10px; margin-top: 10px;" onclick="clearTodayPhotos()">🗑️ 清除今天的客人圖片</button>
                 <div style="display: flex; gap: 8px; margin-top: 12px;">
                     <button class="import-button" style="flex: 1;" onclick="openMapForPendingTasks()">🗺️ 開啟未完成地圖</button>
                     <button class="small-btn delete" style="flex: 1;" onclick="clearAllTasks()">清空</button>
@@ -886,6 +887,17 @@
                 <button class="import-button" style="width: 100%; margin-top: 12px;" onclick="exportRecordsImage()">📷 匯出圖片</button>
                 <div id="recordsBody" style="margin-top: 12px;"></div>
             </div>
+        </div>
+    </div>
+
+    <!-- Customer photos popup -->
+    <div class="modal" id="photoModal">
+        <div class="modal-content">
+            <div class="modal-header">
+                <h2 id="photoTitle"></h2>
+                <button class="close-btn" onclick="closePhotoModal()">×</button>
+            </div>
+            <div class="modal-body" id="photoBody"></div>
         </div>
     </div>
 
@@ -1461,6 +1473,8 @@
                                 <label><input type="checkbox" class="task-cart" data-id="${t.id}" ${t.needsCart ? 'checked' : ''}> 推車</label>
                                 <label><input type="checkbox" class="task-box" data-id="${t.id}" ${t.needsBox ? 'checked' : ''}> 紙箱</label>
                             </div>
+                            <button class="task-photo-btn" data-id="${t.id}">📷 客人圖片</button>
+                            <div class="task-photos" data-id="${t.id}"></div>
                         </div>
                         <div class="task-side">
                             <input type="time" class="task-time ${overdue ? 'overdue' : ''}" data-id="${t.id}" value="${t.time}" title="時間限制（可留空）">
@@ -1476,6 +1490,171 @@
                     </div>
                 `;
             }).join('');
+            refreshTaskPhotos();
+        }
+
+        // ===== Customer photos: kept on this device only, per task, cleared at the end of each day =====
+        let photoDbPromise = null;
+        const photoUrls = [];   // object URLs for task-card thumbnails
+        const modalUrls = [];   // object URLs for the photo popup
+        let photoTaskId = null;
+
+        function openPhotoDb() {
+            if (!photoDbPromise) {
+                photoDbPromise = new Promise((resolve, reject) => {
+                    const req = indexedDB.open('taskPhotos', 1);
+                    req.onupgradeneeded = () => req.result.createObjectStore('photos', { keyPath: 'id' });
+                    req.onsuccess = () => resolve(req.result);
+                    req.onerror = () => reject(req.error);
+                });
+            }
+            return photoDbPromise;
+        }
+
+        function photoTx(mode, fn) {
+            return openPhotoDb().then(db => new Promise((resolve, reject) => {
+                const tx = db.transaction('photos', mode);
+                const req = fn(tx.objectStore('photos'));
+                tx.oncomplete = () => resolve(req ? req.result : undefined);
+                tx.onerror = () => reject(tx.error);
+                tx.onabort = () => reject(tx.error);
+            }));
+        }
+
+        async function todayPhotos() {
+            const all = await photoTx('readonly', s => s.getAll());
+            return (all || []).filter(p => p.date === todayStr());
+        }
+
+        // Resize to at most 1280px, JPEG, so each photo stays small
+        function compressImage(file) {
+            return new Promise((resolve, reject) => {
+                const img = new Image();
+                const url = URL.createObjectURL(file);
+                img.onload = () => {
+                    const scale = Math.min(1, 1280 / Math.max(img.width, img.height));
+                    const canvas = document.createElement('canvas');
+                    canvas.width = Math.round(img.width * scale);
+                    canvas.height = Math.round(img.height * scale);
+                    canvas.getContext('2d').drawImage(img, 0, 0, canvas.width, canvas.height);
+                    URL.revokeObjectURL(url);
+                    canvas.toBlob(b => b ? resolve(b) : reject(new Error('toBlob failed')), 'image/jpeg', 0.8);
+                };
+                img.onerror = () => { URL.revokeObjectURL(url); reject(new Error('image load failed')); };
+                img.src = url;
+            });
+        }
+
+        async function addPhotos(taskId, files) {
+            const date = todayStr();
+            for (const file of files) {
+                try {
+                    const blob = await compressImage(file);
+                    const id = `${date}|${taskId}|${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
+                    await photoTx('readwrite', s => s.put({ id, date, taskId, blob }));
+                } catch (e) {
+                    console.error('Photo save failed:', e);
+                    alert('有一張圖片無法儲存');
+                }
+            }
+            await refreshTaskPhotos();
+        }
+
+        async function cleanOldPhotos() {
+            try {
+                const all = await photoTx('readonly', s => s.getAll());
+                for (const p of (all || []).filter(p => p.date !== todayStr())) {
+                    await photoTx('readwrite', s => s.delete(p.id));
+                }
+            } catch (e) {
+                console.error('Clean photos failed:', e);
+            }
+        }
+
+        // Thumbnails on each task card (today's photos only)
+        async function refreshTaskPhotos() {
+            photoUrls.splice(0).forEach(u => URL.revokeObjectURL(u));
+            let photos = [];
+            try { photos = await todayPhotos(); } catch (e) { console.error(e); return; }
+            document.querySelectorAll('.task-photos').forEach(box => {
+                const mine = photos.filter(p => p.taskId === box.dataset.id);
+                box.innerHTML = mine.slice(0, 4).map(p => {
+                    const url = URL.createObjectURL(p.blob);
+                    photoUrls.push(url);
+                    return `<img src="${url}" class="task-photo-thumb" alt="">`;
+                }).join('') + (mine.length > 4 ? `<span class="task-photo-more">+${mine.length - 4}</span>` : '');
+            });
+        }
+
+        function openPhotoModal(taskId) {
+            photoTaskId = taskId;
+            const task = dailyTasks.find(t => t.id === taskId);
+            document.getElementById('photoTitle').textContent = `📷 ${task ? task.name : ''}`;
+            document.getElementById('photoModal').classList.add('show');
+            renderPhotoModal();
+        }
+
+        function closePhotoModal() {
+            document.getElementById('photoModal').classList.remove('show');
+            modalUrls.splice(0).forEach(u => URL.revokeObjectURL(u));
+            photoTaskId = null;
+        }
+
+        async function renderPhotoModal() {
+            if (!photoTaskId) return;
+            const photos = (await todayPhotos()).filter(p => p.taskId === photoTaskId);
+            modalUrls.splice(0).forEach(u => URL.revokeObjectURL(u));
+            const items = photos.map(p => {
+                const url = URL.createObjectURL(p.blob);
+                modalUrls.push(url);
+                return { id: p.id, url };
+            });
+            document.getElementById('photoBody').innerHTML = `
+                <button class="small-btn" style="width: 100%; padding: 12px; margin-bottom: 10px;" onclick="pickPhotos()">＋ 新增圖片</button>
+                ${items.length ? `<div class="photo-grid">${items.map(i => `
+                    <div class="photo-cell">
+                        <img src="${i.url}" onclick="showPhotoFull('${i.id}')">
+                        <button class="photo-del" onclick="removePhoto('${i.id}')">×</button>
+                    </div>`).join('')}</div>` : '<div class="empty-state">這個客人還沒有圖片</div>'}
+                <div id="photoFull"></div>`;
+        }
+
+        function showPhotoFull(id) {
+            const item = document.querySelector(`.photo-cell img[onclick="showPhotoFull('${id}')"]`);
+            if (!item) return;
+            document.getElementById('photoFull').innerHTML = `
+                <img src="${item.src}" style="width: 100%; border-radius: 12px; margin-top: 12px; display: block;">`;
+        }
+
+        async function removePhoto(id) {
+            if (!confirm('刪除這張圖片？')) return;
+            await photoTx('readwrite', s => s.delete(id));
+            await renderPhotoModal();
+            await refreshTaskPhotos();
+        }
+
+        function pickPhotos() {
+            const input = document.createElement('input');
+            input.type = 'file';
+            input.accept = 'image/*';
+            input.multiple = true;
+            input.style.display = 'none';
+            document.body.appendChild(input);
+            input.onchange = async () => {
+                if (input.files.length) await addPhotos(photoTaskId, [...input.files]);
+                input.remove();
+                await renderPhotoModal();
+            };
+            input.click();
+        }
+
+        async function clearTodayPhotos() {
+            const photos = await todayPhotos();
+            if (!photos.length) { alert('今天沒有客人圖片'); return; }
+            if (!confirm(`刪除今天的 ${photos.length} 張客人圖片？`)) return;
+            for (const p of photos) await photoTx('readwrite', s => s.delete(p.id));
+            await refreshTaskPhotos();
+            if (photoTaskId) await renderPhotoModal();
         }
 
         // ===== Current position & straight-line distance =====
@@ -1606,6 +1785,8 @@
             });
 
             list.addEventListener('click', e => {
+                const pb = e.target.closest('.task-photo-btn, .task-photos');
+                if (pb) { openPhotoModal(pb.dataset.id); return; }
                 const btn = e.target.closest('button[data-action]');
                 if (!btn) return;
                 const id = btn.dataset.id;
@@ -2387,6 +2568,14 @@
         .location-item { padding: 8px 0; border-bottom: 1px solid #f0f0f0; font-size: 13px; }
         .location-item:last-child { border-bottom: none; }
         .location-name { font-weight: 600; color: #333; }
+        .task-photo-btn { margin-top: 6px; padding: 6px 10px; border-radius: 8px; border: 1px solid var(--line); background: var(--card); color: var(--ink); font-size: 13px; }
+        .task-photos { display: flex; gap: 6px; margin-top: 6px; flex-wrap: wrap; align-items: center; cursor: pointer; }
+        .task-photo-thumb { width: 44px; height: 44px; object-fit: cover; border-radius: 8px; border: 1px solid var(--line); }
+        .task-photo-more { font-size: 12px; color: var(--sub); }
+        .photo-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; }
+        .photo-cell { position: relative; }
+        .photo-cell img { width: 100%; aspect-ratio: 1; object-fit: cover; border-radius: 10px; display: block; cursor: pointer; }
+        .photo-del { position: absolute; top: 4px; right: 4px; width: 26px; height: 26px; border-radius: 50%; border: none; background: rgba(74, 69, 64, 0.75); color: #fff; font-size: 16px; line-height: 26px; cursor: pointer; }
     </style>
 </head>
 <body>
@@ -2453,7 +2642,7 @@
         }
 
         function displayLocationsList() {
-            document.getElementById('locationsList').innerHTML = selectedLocations.map(loc => \`<div class="location-item"><div class="location-name">\${loc.code}<\/div><div>\${loc.name}<\/div></div>\`).join('');
+            document.getElementById('locationsList').innerHTML = selectedLocations.map(loc => \`<div class="location-item"><div class="location-name">\${loc.code}<\/div><div>\${loc.name}<\/div>\${(!loc.lat || !loc.lng) ? '<div style="color:#b5767a;font-size:12px;margin-top:4px">⚠ 沒有座標，未顯示在地圖</div>' : ''}</div>\`).join('');
         }
 
         function centerToSelectedLocations() {
@@ -2490,6 +2679,7 @@
             loadDailyTasks();
             setupTaskListeners();
             loadPickupLog();
+            cleanOldPhotos();
             document.getElementById('recordsBody').addEventListener('click', e => {
                 const btn = e.target.closest('[data-group]');
                 if (btn) openDetailModal(Number(btn.dataset.group));
