@@ -829,6 +829,53 @@
         .fmt-group { display: flex; gap: 4px; flex-shrink: 0; }
         .fmt-btn { min-width: 46px; min-height: 36px; padding: 6px 8px; border: 1px solid #cfc6ba; border-radius: 8px; background: #fff; color: var(--ink); font-size: 14px; font-weight: 600; cursor: pointer; }
         .fmt-btn.on { background: var(--sage); border-color: var(--sage); color: #fff; }
+        /* ===== Task card layout v3: one aligned column ===== */
+        .task-item {
+            display: grid;
+            grid-template-columns: 24px minmax(0, 1fr);
+            column-gap: 8px;
+            row-gap: 8px;
+            align-items: start;
+            padding: 12px;
+            margin-bottom: 10px;
+            border-radius: 14px;
+            border: 1px solid var(--line);
+            background: #fff;
+            box-shadow: 0 1px 2px rgba(74,69,64,.05);
+        }
+        .task-item.done { background: #f1ede7; }
+        .tc-head { display: contents; }
+        .task-done { grid-column: 1; grid-row: 1; margin: 3px 0 0; width: 22px; height: 22px; }
+        .task-info { grid-column: 2; grid-row: 1; min-width: 0; }
+        .task-name { font-size: 16px; font-weight: 600; line-height: 1.35; overflow-wrap: anywhere; }
+        .task-addr { font-size: 13px; line-height: 1.45; margin-top: 2px; color: var(--sub); overflow-wrap: anywhere; }
+        .task-dist { font-size: 12px; margin-top: 2px; color: var(--sage-dark); }
+        .task-note { grid-column: 2; margin: 0; text-align: left; font-size: 13px; line-height: 1.4; color: var(--sub); overflow-wrap: anywhere; }
+        .tc-controls, .tc-actions, .box-list, .task-photo-area { grid-column: 2; margin: 0; width: auto; flex-basis: auto; }
+        .tc-controls { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+        .tc-toggles { display: flex; gap: 6px; }
+        .tog { display: inline-flex; align-items: center; gap: 5px; min-height: 36px; padding: 0 10px; white-space: nowrap; border-radius: 999px; background: var(--sand); color: var(--sub); font-size: 14px; cursor: pointer; user-select: none; }
+        .tog input { width: 16px; height: 16px; margin: 0; accent-color: var(--sage); }
+        .tog:has(input:checked) { background: var(--sage-soft); color: var(--sage-dark); font-weight: 600; }
+        .task-time { width: 92px; min-height: 36px; padding: 4px 2px; font-size: 14px; border-radius: 10px; background: var(--sand); border-color: transparent; text-align: center; flex-shrink: 0; }
+        .tc-actions { display: flex; gap: 2px; }
+        .tc-actions .task-btn { min-width: 34px; min-height: 34px; padding: 0; font-size: 16px; }
+        .box-list { border-top: 1px dashed var(--line); padding-top: 8px; }
+        .box-confirmed { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+        .box-confirmed .box-lines { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 12px; font-size: 14px; color: var(--ink); }
+        .box-confirmed .box-lines::before { content: '紙箱'; color: var(--sub); font-size: 13px; margin-right: -4px; }
+        .box-line { margin: 0; font-weight: 600; }
+        .box-confirmed .small-btn { padding: 6px 12px; flex-shrink: 0; min-height: 36px; }
+        .task-item .box-row { display: grid; grid-template-columns: 114px 56px 16px 30px; gap: 8px; align-items: center; margin: 0 0 8px; font-size: 14px; color: var(--ink); }
+        .task-item .fmt-group { gap: 3px; }
+        .task-item .fmt-btn { min-width: 0; width: 36px; min-height: 36px; padding: 0; font-size: 14px; }
+        .task-item .box-row input { width: 56px; padding: 6px 2px; }
+        .task-item .box-row .task-btn { min-width: 30px; min-height: 32px; padding: 0; }
+        .task-item .box-list > div:last-child { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-top: 4px; }
+        .task-item .box-list > div:last-child .small-btn { width: 100%; min-height: 40px; }
+        .task-photo-area { display: flex; flex-direction: column; align-items: flex-start; }
+        .task-item .task-photo-btn { margin: 0; min-height: 36px; padding: 6px 12px; font-size: 13px; }
+        .task-photos { margin-top: 8px; gap: 6px; }
     </style>
 </head>
 <body>
@@ -1508,30 +1555,32 @@
                 const noteHtml = noteText ? `<div class="task-note">${escAttr(noteText)}</div>` : '';
                 return `
                     <div class="task-item ${t.done ? 'done' : ''}">
-                        <input type="checkbox" class="task-done" data-id="${t.id}" ${t.done ? 'checked' : ''}>
-                        <div class="task-info">
-                            <div class="task-name">${t.name}</div>
-                            <div class="task-addr">${escAttr(shortAddress(t.address))}</div>
-                            ${distHtml}
-                            <div class="task-needs">
-                                <label><input type="checkbox" class="task-cart" data-id="${t.id}" ${t.needsCart ? 'checked' : ''}> 推車</label>
-                                <label><input type="checkbox" class="task-box" data-id="${t.id}" ${t.needsBox ? 'checked' : ''}> 紙箱</label>
+                        <div class="tc-head">
+                            <input type="checkbox" class="task-done" data-id="${t.id}" ${t.done ? 'checked' : ''}>
+                            <div class="task-info">
+                                <div class="task-name">${t.name}</div>
+                                <div class="task-addr">${escAttr(shortAddress(t.address))}</div>
+                                ${distHtml}
                             </div>
                         </div>
-                        <div class="task-side">
-                            <input type="time" class="task-time ${overdue ? 'overdue' : ''}" data-id="${t.id}" value="${t.time}" title="時間限制（可留空）">
-                            <div class="task-actions">
-                                <button class="task-btn" data-action="up" data-id="${t.id}" title="上移" ${isFirst ? 'disabled' : ''}>↑</button>
-                                <button class="task-btn" data-action="down" data-id="${t.id}" title="下移" ${isLast ? 'disabled' : ''}>↓</button>
-                                <button class="task-btn" data-action="map" data-id="${t.id}" title="導航">🗺️</button>
-                                <button class="task-btn" data-action="del" data-id="${t.id}" title="移除">🗑️</button>
+                        ${noteHtml}
+                        <div class="tc-controls">
+                            <div class="tc-toggles">
+                                <label class="tog"><input type="checkbox" class="task-cart" data-id="${t.id}" ${t.needsCart ? 'checked' : ''}>推車</label>
+                                <label class="tog"><input type="checkbox" class="task-box" data-id="${t.id}" ${t.needsBox ? 'checked' : ''}>紙箱</label>
                             </div>
-                            ${noteHtml}
+                            <input type="time" class="task-time ${overdue ? 'overdue' : ''}" data-id="${t.id}" value="${t.time}" title="時間限制（可留空）">
+                        </div>
+                        <div class="tc-actions">
+                            <button class="task-btn" data-action="up" data-id="${t.id}" title="上移" ${isFirst ? 'disabled' : ''}>↑</button>
+                            <button class="task-btn" data-action="down" data-id="${t.id}" title="下移" ${isLast ? 'disabled' : ''}>↓</button>
+                            <button class="task-btn" data-action="map" data-id="${t.id}" title="導航">🗺️</button>
+                            <button class="task-btn" data-action="del" data-id="${t.id}" title="移除">🗑️</button>
                         </div>
                         ${boxHtml}
-                        <div class="task-photo-area" style="flex: 0 0 100%; width: 100%; box-sizing: border-box; padding: 0 0 4px 44px;">
+                        <div class="task-photo-area">
                             <button class="chip-btn task-photo-btn" data-id="${t.id}">📷 客人圖片</button>
-                            <div class="task-photos" data-id="${t.id}" style="display: flex; flex-direction: row; flex-wrap: wrap; gap: 8px; margin-top: 4px;"></div>
+                            <div class="task-photos" data-id="${t.id}"></div>
                         </div>
                     </div>
                 `;
@@ -1833,7 +1882,7 @@
             if (t.boxConfirmed) {
                 const lines = boxes
                     .filter(b => b.fmt && b.qty)
-                    .map(b => `<div class="box-line">${b.fmt}紙箱 ${b.qty}個</div>`)
+                    .map(b => `<span class="box-line">${b.fmt} × ${b.qty}</span>`)
                     .join('');
                 return `
                     <div class="box-list box-confirmed">
@@ -1845,7 +1894,6 @@
             const rows = boxes.map((b, i) => `
                 <div class="box-row">
                     <div class="fmt-group">${BOX_FORMATS.map(f => `<button class="fmt-btn ${b.fmt === f ? 'on' : ''}" data-action="boxfmt" data-id="${t.id}" data-idx="${i}" data-fmt="${f}">${f}</button>`).join('')}</div>
-                    <span>紙箱</span>
                     <input type="text" inputmode="numeric" class="box-qty" data-id="${t.id}" data-idx="${i}" value="${escAttr(b.qty)}" placeholder="數量">
                     <span>個</span>
                     <button class="task-btn" data-action="boxdel" data-id="${t.id}" data-idx="${i}" title="刪除">✕</button>
