@@ -802,6 +802,22 @@
         .pk-entry { background: var(--sand); color: var(--ink); border-radius: 10px; }
         .pk-label { color: var(--ink); }
         .pk-row > button { min-height: 46px; border-radius: 12px; }
+        .chip-btn { display: inline-flex; align-items: center; gap: 4px; min-height: 42px; padding: 8px 18px; margin: 12px 0 6px; border: none; border-radius: 10px; background: var(--sage-soft); color: var(--sage-dark); font-size: 14px; font-weight: 600; cursor: pointer; }
+        .chip-btn:active { transform: scale(0.97); background: #d6dfd0; }
+        .action-btn { display: block; width: 100%; min-height: 46px; padding: 12px; margin-bottom: 8px; border: none; border-radius: 12px; background: var(--sand); color: var(--ink); font-size: 15px; font-weight: 600; cursor: pointer; }
+        .action-btn.primary { background: var(--sage); color: #fff; }
+        .action-btn.danger { background: var(--rose-soft); color: #9a5c5f; }
+        .action-btn:active { transform: scale(0.98); }
+        .task-photos { display: flex; flex-direction: row; flex-wrap: wrap; gap: 8px; margin-top: 4px; align-items: center; cursor: pointer; }
+        .task-photo-thumb { width: 56px; height: 56px; object-fit: cover; border-radius: 8px; border: 1px solid var(--line); }
+        .task-photo-more { font-size: 12px; color: var(--sub); }
+        .photo-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; }
+        .photo-cell { position: relative; }
+        .photo-cell img { width: 100%; aspect-ratio: 1; object-fit: cover; border-radius: 10px; display: block; cursor: pointer; }
+        .photo-del { position: absolute; top: 4px; right: 4px; width: 28px; height: 28px; border-radius: 50%; border: none; background: rgba(74, 69, 64, 0.8); color: #fff; font-size: 16px; line-height: 28px; text-align: center; padding: 0; cursor: pointer; }
+        .task-toolbar { flex: none; display: grid; grid-template-columns: 1fr 1fr; gap: 8px; padding: 12px 20px; border-bottom: 1px solid var(--line); background: var(--card); }
+        .task-toolbar .action-btn { margin: 0; min-height: 44px; padding: 10px 8px; font-size: 14px; }
+        .task-toolbar .action-btn.wide { grid-column: 1 / -1; }
     </style>
 </head>
 <body>
@@ -840,20 +856,18 @@
                 <h2>📋 今日任務</h2>
                 <button class="close-btn" onclick="closeTaskModal()">×</button>
             </div>
+            <div class="task-toolbar">
+                <button class="action-btn" onclick="addSelectedToTasks()">＋ 加入已勾選點位</button>
+                <button class="action-btn" onclick="clearDoneTasks()">✔ 清除已完成</button>
+                <button class="action-btn" onclick="openRecordsModal()">🔎 查詢收貨紀錄</button>
+                <button class="action-btn" onclick="uploadTodayPickups()">⬆️ 上傳今日收件</button>
+                <button class="action-btn primary wide" onclick="openMapForPendingTasks()">🗺️ 開啟未完成地圖</button>
+                <button class="action-btn danger" onclick="clearTodayPhotos()">🗑️ 清除客人圖片</button>
+                <button class="action-btn danger" onclick="clearAllTasks()">清空任務</button>
+            </div>
             <div class="modal-body">
-                <div style="display: flex; gap: 8px; margin-bottom: 12px;">
-                    <button class="small-btn" style="flex: 1; padding: 10px;" onclick="addSelectedToTasks()">＋ 加入已勾選點位</button>
-                    <button class="small-btn" style="flex: 1; padding: 10px;" onclick="clearDoneTasks()">清除已完成</button>
-                </div>
-                <button class="small-btn" style="width: 100%; padding: 10px; margin-bottom: 8px;" onclick="openRecordsModal()">🔎 查詢每日收貨紀錄</button>
-                <button class="small-btn" style="width: 100%; padding: 10px; margin-bottom: 8px;" onclick="uploadTodayPickups()">⬆️ 上傳今日收件紀錄</button>
                 <div id="locStatus" class="task-addr" style="margin-bottom: 8px;"></div>
                 <div id="taskList"></div>
-                <button class="action-btn danger" style="margin-top: 10px;" onclick="clearTodayPhotos()">🗑️ 清除今天的客人圖片</button>
-                <div style="display: flex; gap: 8px; margin-top: 12px;">
-                    <button class="import-button" style="flex: 1;" onclick="openMapForPendingTasks()">🗺️ 開啟未完成地圖</button>
-                    <button class="small-btn delete" style="flex: 1;" onclick="clearAllTasks()">清空</button>
-                </div>
             </div>
         </div>
     </div>
@@ -904,6 +918,10 @@
             <div class="modal-header">
                 <h2 id="photoTitle"></h2>
                 <button class="close-btn" onclick="closePhotoModal()">×</button>
+            </div>
+            <div class="task-toolbar">
+                <button class="action-btn primary" onclick="pickPhotos()">＋ 新增圖片</button>
+                <button class="action-btn danger" onclick="clearTodayPhotos()">清除今天全部圖片</button>
             </div>
             <div class="modal-body" id="photoBody"></div>
         </div>
@@ -1665,14 +1683,13 @@
                 return { id: p.id, url };
             });
             document.getElementById('photoBody').innerHTML = `
-                <button class="action-btn primary" onclick="pickPhotos()">＋ 新增圖片</button>
                 ${items.length ? `<div class="photo-grid">${items.map(i => `
                     <div class="photo-cell">
                         <img src="${i.url}" onclick="showPhotoFull('${i.id}')" style="width:100%;height:auto;aspect-ratio:1;object-fit:cover;border-radius:10px;display:block;">
                         <button class="photo-del" onclick="openPhotoLightbox('${i.id}')">×</button>
                     </div>`).join('')}</div>` : '<div class="empty-state">這個客人還沒有圖片</div>'}
                 <div id="photoFull"></div>
-                <button class="action-btn danger" style="margin-top: 12px;" onclick="clearTodayPhotos()">清除今天全部圖片</button>`;
+`;
         }
 
         function showPhotoFull(id) {
@@ -2619,19 +2636,6 @@
         .location-item { padding: 8px 0; border-bottom: 1px solid #f0f0f0; font-size: 13px; }
         .location-item:last-child { border-bottom: none; }
         .location-name { font-weight: 600; color: #333; }
-        .chip-btn { display: inline-flex; align-items: center; gap: 4px; min-height: 42px; padding: 8px 18px; margin: 12px 0 6px; border: none; border-radius: 10px; background: var(--sage-soft); color: var(--sage-dark); font-size: 14px; font-weight: 600; cursor: pointer; }
-        .chip-btn:active { transform: scale(0.97); background: #d6dfd0; }
-        .action-btn { display: block; width: 100%; min-height: 46px; padding: 12px; margin-bottom: 8px; border: none; border-radius: 12px; background: var(--sand); color: var(--ink); font-size: 15px; font-weight: 600; cursor: pointer; }
-        .action-btn.primary { background: var(--sage); color: #fff; }
-        .action-btn.danger { background: var(--rose-soft); color: #9a5c5f; }
-        .action-btn:active { transform: scale(0.98); }
-        .task-photos { display: flex; flex-direction: row; flex-wrap: wrap; gap: 8px; margin-top: 4px; align-items: center; cursor: pointer; }
-        .task-photo-thumb { width: 56px; height: 56px; object-fit: cover; border-radius: 8px; border: 1px solid var(--line); }
-        .task-photo-more { font-size: 12px; color: var(--sub); }
-        .photo-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; }
-        .photo-cell { position: relative; }
-        .photo-cell img { width: 100%; aspect-ratio: 1; object-fit: cover; border-radius: 10px; display: block; cursor: pointer; }
-        .photo-del { position: absolute; top: 4px; right: 4px; width: 28px; height: 28px; border-radius: 50%; border: none; background: rgba(74, 69, 64, 0.8); color: #fff; font-size: 16px; line-height: 28px; text-align: center; padding: 0; cursor: pointer; }
     </style>
 </head>
 <body>
